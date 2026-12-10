@@ -1,0 +1,247 @@
+-- PRISON RP AUTO FISH
+-- Auto Reel + Auto Shake + Auto Cast
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+_G.AutoReelEnabled = false
+_G.AutoShakeEnabled = false
+_G.AutoCastEnabled = false
+
+local oldGui = playerGui:FindFirstChild("AutoFishMenu")
+if oldGui then oldGui:Destroy() end
+
+local modules = ReplicatedStorage:WaitForChild("FishingSystem")
+    :WaitForChild("FishingModules")
+
+local ok, Minigame = pcall(function()
+    return require(modules:WaitForChild("MinigameSystem"))
+end)
+
+if not ok or type(Minigame) ~= "table" then
+    warn("MinigameSystem yuklenemedi")
+    return
+end
+
+local ok2, SoundManager = pcall(function()
+    return require(modules:WaitForChild("SoundManager"))
+end)
+
+local ok3, GUIManager = pcall(function()
+    return require(modules:WaitForChild("GUIManager"))
+end)
+
+if not ok2 or not ok3 then
+    warn("Shake modulleri yuklenemedi")
+    return
+end
+
+-- Auto Reel
+if not Minigame.__AutoReelHooked then
+    local originalStart = Minigame.Start
+
+    Minigame.Start = function(self, auto, ...)
+        if _G.AutoReelEnabled then
+            auto = true
+        end
+        return originalStart(self, auto, ...)
+    end
+
+    Minigame.__AutoReelHooked = true
+end
+
+-- Auto Shake
+local running = true
+
+task.spawn(function()
+    while running do
+        task.wait(0.12)
+
+        if _G.AutoShakeEnabled then
+            local success, phase = pcall(function()
+                return Minigame:GetPhase()
+            end)
+
+            if success and phase == "shake" then
+                pcall(function()
+                    Minigame:HandleClick(SoundManager, GUIManager)
+                end)
+            end
+        end
+    end
+end)
+
+-- RodThrowButton bul
+local function findRodButton()
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        if obj.Name == "RodThrowButton"
+            and obj:IsA("GuiButton")
+            and obj.Visible then
+            return obj
+        end
+    end
+end
+
+-- Auto Cast
+local castBusy = false
+
+task.spawn(function()
+    while running do
+        task.wait(0.25)
+
+        if _G.AutoCastEnabled and not castBusy
+            and not Minigame:IsActive() then
+
+            local button = findRodButton()
+
+            if button then
+                local vimOk, VIM = pcall(function()
+                    return game:GetService("VirtualInputManager")
+                end)
+
+                if vimOk then
+                    castBusy = true
+
+                    local pos = button.AbsolutePosition
+                        + button.AbsoluteSize / 2
+
+                    local pressed = pcall(function()
+                        VIM:SendMouseButtonEvent(
+                            pos.X, pos.Y, 0, true, game, 0
+                        )
+                    end)
+
+                    if pressed then
+                        local startTime = os.clock()
+
+                        -- 100 guce ulasana kadar bekle
+                        task.wait(0.9)
+
+                        pcall(function()
+                            VIM:SendMouseButtonEvent(
+                                pos.X, pos.Y, 0, false, game, 0
+                            )
+                        end)
+                    end
+
+                    task.wait(1)
+                    castBusy = false
+                end
+            end
+        end
+    end
+end)
+
+-- Menu
+local gui = Instance.new("ScreenGui")
+gui.Name = "AutoFishMenu"
+gui.ResetOnSpawn = false
+gui.Parent = playerGui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(205, 190)
+frame.Position = UDim2.new(0.5, -102, 0.5, -95)
+frame.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+frame.Parent = gui
+
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(0, 220, 255)
+stroke.Thickness = 2
+stroke.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -35, 0, 32)
+title.Position = UDim2.fromOffset(10, 2)
+title.BackgroundTransparency = 1
+title.Text = "AUTO FISH"
+title.TextColor3 = Color3.fromRGB(0, 220, 255)
+title.TextSize = 17
+title.Font = Enum.Font.GothamBold
+title.Parent = frame
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(27, 27)
+close.Position = UDim2.new(1, -31, 0, 3)
+close.BackgroundTransparency = 1
+close.Text = "X"
+close.TextColor3 = Color3.new(1, 1, 1)
+close.TextSize = 16
+close.Parent = frame
+
+local function makeToggle(text, y, globalName)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1, -20, 0, 40)
+    button.Position = UDim2.fromOffset(10, y)
+    button.BackgroundColor3 = Color3.fromRGB(120, 35, 40)
+    button.Text = text .. ": OFF"
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.TextSize = 14
+    button.Font = Enum.Font.GothamBold
+    button.Parent = frame
+
+    Instance.new("UICorner", button).CornerRadius = UDim.new(0, 7)
+
+    button.Activated:Connect(function()
+        _G[globalName] = not _G[globalName]
+
+        if _G[globalName] then
+            button.Text = text .. ": ON"
+            button.BackgroundColor3 = Color3.fromRGB(20, 145, 90)
+        else
+            button.Text = text .. ": OFF"
+            button.BackgroundColor3 = Color3.fromRGB(120, 35, 40)
+        end
+    end)
+end
+
+makeToggle("AUTO REEL", 42, "AutoReelEnabled")
+makeToggle("AUTO SHAKE", 88, "AutoShakeEnabled")
+makeToggle("AUTO CAST", 134, "AutoCastEnabled")
+
+close.Activated:Connect(function()
+    running = false
+    _G.AutoReelEnabled = false
+    _G.AutoShakeEnabled = false
+    _G.AutoCastEnabled = false
+    gui:Destroy()
+end)
+
+-- Surukleme
+local UIS = game:GetService("UserInputService")
+local dragging = false
+local dragStart, startPos
+
+frame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+
+        dragging = true
+        dragStart = input.Position
+        startPos = frame.Position
+
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if dragging and (
+        input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseMovement
+    ) then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+print("Auto Fish yuklendi!")
